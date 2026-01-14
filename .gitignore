@@ -49,8 +49,11 @@ examples/tui/output/
 examples/tui/prompts.db
 
 # Example binaries
+examples/basic/basic
+examples/conversation/conversation
+examples/editmultiple/editmultiple
+examples/withimage/withimage
 examples/tui/tui
-examples/tui/
 
 
 
