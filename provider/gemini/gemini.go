@@ -25,6 +25,9 @@ const (
 	// APIModelNanoBanana2 is the actual API name for Gemini 3 Pro Image
 	APIModelNanoBanana2 = "gemini-3-pro-image-preview"
 
+	// APIModelNanoBanana2Flash is the actual API name for updated Nano Banana 2
+	APIModelNanoBanana2Flash = "gemini-3.1-flash-image-preview"
+
 	// APIModelNanoBanana1 is the actual API name for Gemini 2.5 Flash Image
 	APIModelNanoBanana1 = "gemini-2.5-flash-image"
 )
@@ -217,6 +220,7 @@ func (g *GeminiGenerator) EditMultiple(ctx context.Context, images []imagegen.In
 func (g *GeminiGenerator) Models() []imagegen.ModelInfo {
 	return []imagegen.ModelInfo{
 		NanoBanana2Info,
+		NanoBanana2FlashInfo,
 		NanoBanana1Info,
 	}
 }

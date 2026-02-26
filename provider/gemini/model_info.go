@@ -61,6 +61,66 @@ var NanoBanana2Info = imagegen.ModelInfo{
 	},
 }
 
+// NanoBanana2FlashInfo is the model info for updated Nano Banana 2.
+//
+// Official model: Gemini 3.1 Flash Image Preview.
+var NanoBanana2FlashInfo = imagegen.ModelInfo{
+	Name:         "nano-banana-2-flash",
+	Provider:     imagegen.ProviderGeminiAPI,
+	APIModelName: APIModelNanoBanana2Flash,
+
+	Capabilities: imagegen.ModelCapabilities{
+		SupportsTextToImage:  true,
+		SupportsImageEditing: true,
+		SupportsMultiImage:   true,
+		SupportsConversation: true,
+		SupportsStreaming:    false,
+		SupportsGrounding:    true,
+		SupportsThinking:     true,
+		MaxInputImages:       14,
+		MaxOutputImages:      4,
+	},
+
+	ContextLength: 131072, // 131K tokens (Gemini API model card)
+
+	ImageConstraints: imagegen.ImageConstraints{
+		SupportedAspectRatios: []imagegen.AspectRatio{
+			imagegen.AspectRatio1x1,
+			imagegen.AspectRatio16x9,
+			imagegen.AspectRatio9x16,
+			imagegen.AspectRatio4x3,
+			imagegen.AspectRatio3x4,
+			imagegen.AspectRatio2x3,
+			imagegen.AspectRatio3x2,
+			imagegen.AspectRatio4x5,
+			imagegen.AspectRatio5x4,
+			imagegen.AspectRatio21x9,
+			imagegen.AspectRatio1x4,
+			imagegen.AspectRatio4x1,
+			imagegen.AspectRatio1x8,
+			imagegen.AspectRatio8x1,
+		},
+		SupportedSizes: []imagegen.ImageSize{
+			imagegen.ImageSizeHalfK,
+			imagegen.ImageSize1K,
+			imagegen.ImageSize2K,
+			imagegen.ImageSize4K,
+		},
+	},
+
+	// Placeholder limits/pricing until tier-specific values are finalized in this library.
+	RateLimits: imagegen.RateLimits{
+		TokensPerMinute:   4000000,
+		RequestsPerMinute: 360,
+		TokensPerDay:      1000000000,
+	},
+
+	Pricing: imagegen.Pricing{
+		InputTokensPerMillion:  2.00,
+		OutputTokensPerMillion: 12.00,
+	},
+}
+
 var NanoBanana1Info = imagegen.ModelInfo{
 	Name:         "nano-banana-1",
 	Provider:     imagegen.ProviderGeminiAPI,

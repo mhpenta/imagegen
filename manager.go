@@ -12,7 +12,8 @@ import (
 )
 
 const (
-	ModelNanoBanana2 Model = "nano-banana-2" // Gemini 3 Pro Image
+	ModelNanoBanana2      Model = "nano-banana-2"       // Gemini 3 Pro Image
+	ModelNanoBanana2Flash Model = "nano-banana-2-flash" // Gemini 3.1 Flash Image Preview
 
 	ModelDefault Model = ModelNanoBanana2
 )

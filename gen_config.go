@@ -11,9 +11,10 @@ type Model string
 type ImageSize string
 
 const (
-	ImageSize1K ImageSize = "1K"
-	ImageSize2K ImageSize = "2K"
-	ImageSize4K ImageSize = "4K"
+	ImageSizeHalfK ImageSize = "0.5K"
+	ImageSize1K    ImageSize = "1K"
+	ImageSize2K    ImageSize = "2K"
+	ImageSize4K    ImageSize = "4K"
 )
 
 // AspectRatio represents the aspect ratio for generated images.
@@ -30,6 +31,10 @@ const (
 	AspectRatio4x5  AspectRatio = "4:5"  // Instagram portrait
 	AspectRatio5x4  AspectRatio = "5:4"  // Large format photo
 	AspectRatio21x9 AspectRatio = "21:9" // Ultrawide/cinematic
+	AspectRatio1x4  AspectRatio = "1:4"
+	AspectRatio4x1  AspectRatio = "4:1"
+	AspectRatio1x8  AspectRatio = "1:8"
+	AspectRatio8x1  AspectRatio = "8:1"
 	AspectRatioAuto AspectRatio = ""
 )
 
@@ -38,7 +43,7 @@ type GenerateConfig struct {
 	// Model to use for generation (if empty, uses manager's default)
 	Model Model
 
-	// Size of the output image (1K, 2K, 4K)
+	// Size of the output image (0.5K, 1K, 2K, 4K)
 	Size ImageSize
 
 	// AspectRatio of the output image
