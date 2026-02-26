@@ -29,10 +29,18 @@ func (c *ManagedConversation) Send(ctx context.Context, prompt string, images []
 	var model Model
 	if c.modelLocked {
 		model = c.lockedModel
-	} else if config != nil && config.Model != "" {
-		model = config.Model
 	} else {
-		model = c.manager.defaultModel
+		model = c.manager.resolveModel(config)
+	}
+
+	reqType := requestTypeGenerate
+	if len(images) == 1 {
+		reqType = requestTypeEdit
+	} else if len(images) > 1 {
+		reqType = requestTypeEditMultiple
+	}
+	if err := c.manager.validateModelRequest(model, config, reqType, len(images)); err != nil {
+		return nil, err
 	}
 
 	// Get mapping

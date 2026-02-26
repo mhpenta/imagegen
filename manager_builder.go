@@ -10,6 +10,9 @@ type ManagerOption func(*Manager)
 // WithLogger sets a structured logger for the manager.
 func WithLogger(logger *slog.Logger) ManagerOption {
 	return func(m *Manager) {
+		if logger == nil {
+			logger = slog.Default()
+		}
 		m.logger = logger
 	}
 }
@@ -42,7 +45,7 @@ func WithDefaultModel(model Model) ManagerOption {
 //
 //	manager := imagegen.NewManager(gen,
 //	    imagegen.WithLogger(slog.Default()),
-//	    imagegen.WithDefaultModel(imagegen.ModelNanoBanana1),
+//	    imagegen.WithDefaultModel(imagegen.ModelNanoBanana2),
 //	)
 func NewManager(defaultProvider ImageGenerator, opts ...ManagerOption) *Manager {
 	m := New()

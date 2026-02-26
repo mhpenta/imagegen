@@ -144,14 +144,13 @@ func (g *GeminiGenerator) Edit(ctx context.Context, image imagegen.InputImage, i
 	modelName := g.resolveModel(config)
 
 	// Build parts with image and text
+	imagePart, err := inputImageToPart(image)
+	if err != nil {
+		return nil, err
+	}
 	parts := []*genai.Part{
-		{
-			InlineData: &genai.Blob{
-				Data:     image.Data,
-				MIMEType: image.MIMEType,
-			},
-		},
-		{Text: instruction},
+		imagePart,
+		genai.NewPartFromText(instruction),
 	}
 
 	contents := []*genai.Content{
@@ -189,12 +188,11 @@ func (g *GeminiGenerator) EditMultiple(ctx context.Context, images []imagegen.In
 	// Build parts with all images followed by the instruction
 	parts := make([]*genai.Part, 0, len(images)+1)
 	for _, img := range images {
-		parts = append(parts, &genai.Part{
-			InlineData: &genai.Blob{
-				Data:     img.Data,
-				MIMEType: img.MIMEType,
-			},
-		})
+		part, err := inputImageToPart(img)
+		if err != nil {
+			return nil, err
+		}
+		parts = append(parts, part)
 	}
 	parts = append(parts, &genai.Part{Text: instruction})
 
@@ -216,11 +214,11 @@ func (g *GeminiGenerator) EditMultiple(ctx context.Context, images []imagegen.In
 }
 
 // Models returns the model definitions supported by this provider.
-// The first model (NanoBanana2) is the default.
+// The first model is considered the provider default.
 func (g *GeminiGenerator) Models() []imagegen.ModelInfo {
 	return []imagegen.ModelInfo{
-		NanoBanana2Info,
 		NanoBanana2FlashInfo,
+		NanoBanana2Info,
 		NanoBanana1Info,
 	}
 }
@@ -240,17 +238,12 @@ func (g *GeminiGenerator) StartConversation() imagegen.Conversation {
 }
 
 // resolveModel determines which API model name to use.
-// Falls back to the first model (default) if none specified.
+// Falls back to the Flash model if none is specified.
 func (g *GeminiGenerator) resolveModel(config *imagegen.GenerateConfig) string {
 	if config != nil && config.Model != "" {
 		return string(config.Model)
 	}
-	// Default to first model in the list
-	models := g.Models()
-	if len(models) == 0 {
-		return APIModelNanoBanana2
-	}
-	return models[0].APIModelName
+	return APIModelNanoBanana2Flash
 }
 
 // buildGenerateContentConfig converts our config to Gemini's GenerateContentConfig format.
@@ -391,12 +384,11 @@ func (c *GeminiConversation) Send(ctx context.Context, prompt string, images []i
 	// Build the user's message parts
 	parts := make([]*genai.Part, 0, len(images)+1)
 	for _, img := range images {
-		parts = append(parts, &genai.Part{
-			InlineData: &genai.Blob{
-				Data:     img.Data,
-				MIMEType: img.MIMEType,
-			},
-		})
+		part, err := inputImageToPart(img)
+		if err != nil {
+			return nil, err
+		}
+		parts = append(parts, part)
 	}
 	if prompt != "" {
 		parts = append(parts, &genai.Part{Text: prompt})
@@ -475,6 +467,16 @@ func (c *GeminiConversation) Clear() {
 
 	c.history = make([]imagegen.ConversationTurn, 0)
 	c.contents = make([]*genai.Content, 0)
+}
+
+func inputImageToPart(img imagegen.InputImage) (*genai.Part, error) {
+	if err := imagegen.ValidateInputImage(img); err != nil {
+		return nil, err
+	}
+	if len(img.Data) > 0 {
+		return genai.NewPartFromBytes(img.Data, img.MIMEType), nil
+	}
+	return genai.NewPartFromURI(img.URI, img.MIMEType), nil
 }
 
 // Helper function to load an image from bytes.

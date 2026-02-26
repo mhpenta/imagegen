@@ -1,6 +1,7 @@
 package ratelimiter
 
 import (
+	"context"
 	"testing"
 	"time"
 )
@@ -84,5 +85,33 @@ func TestRateLimiter_Wait(t *testing.T) {
 	wait := rl.Wait(1)
 	if wait < 900*time.Millisecond || wait > 1500*time.Millisecond {
 		t.Errorf("expected wait around 1s, got %v", wait)
+	}
+}
+
+func TestRateLimiter_ZeroLimitMeansUnlimitedDimension(t *testing.T) {
+	// Unlimited tokens, request-limited
+	reqOnly := New(0, 1)
+	if !reqOnly.TryConsume(1_000_000) {
+		t.Fatal("expected unlimited token bucket to allow large token count")
+	}
+	if reqOnly.TryConsume(1) {
+		t.Fatal("expected request bucket to enforce request limit")
+	}
+
+	// Unlimited requests, token-limited
+	tokenOnly := New(10, 0)
+	if !tokenOnly.TryConsume(10) {
+		t.Fatal("expected token bucket to allow consuming capacity")
+	}
+	if tokenOnly.TryConsume(1) {
+		t.Fatal("expected token limit to be enforced")
+	}
+}
+
+func TestRateLimiter_WaitAndConsume_ImpossibleRequest(t *testing.T) {
+	rl := New(10, 10)
+	err := rl.WaitAndConsume(context.Background(), 11, 50*time.Millisecond)
+	if err == nil {
+		t.Fatal("expected error for impossible token request")
 	}
 }

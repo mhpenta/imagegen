@@ -21,6 +21,11 @@ func TestValidatePrompt(t *testing.T) {
 			prompt:  "",
 			wantErr: ErrEmptyPrompt,
 		},
+		{
+			name:    "whitespace prompt",
+			prompt:  "   \n\t  ",
+			wantErr: ErrEmptyPrompt,
+		},
 	}
 
 	for _, tt := range tests {
@@ -50,9 +55,25 @@ func TestValidateInputImage(t *testing.T) {
 		{
 			name: "valid image with URI only",
 			img: InputImage{
-				URI: "gs://bucket/image.png",
+				URI:      "gs://bucket/image.png",
+				MIMEType: "image/png",
 			},
 			wantErr: nil,
+		},
+		{
+			name: "valid heic image",
+			img: InputImage{
+				Data:     []byte("fake image data"),
+				MIMEType: "image/heic",
+			},
+			wantErr: nil,
+		},
+		{
+			name: "uri missing MIME type",
+			img: InputImage{
+				URI: "gs://bucket/image.png",
+			},
+			wantErr: ErrInvalidMIMEType,
 		},
 		{
 			name:    "empty image",

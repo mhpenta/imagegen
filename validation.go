@@ -3,15 +3,16 @@ package imagegen
 import (
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // Validation errors
 var (
-	ErrEmptyPrompt       = errors.New("prompt cannot be empty")
-	ErrEmptyImageData    = errors.New("image data cannot be empty")
-	ErrInvalidMIMEType   = errors.New("invalid or unsupported MIME type")
-	ErrImageTooLarge     = errors.New("image data exceeds maximum size")
-	ErrTooManyImages     = errors.New("too many input images")
+	ErrEmptyPrompt     = errors.New("prompt cannot be empty")
+	ErrEmptyImageData  = errors.New("image data cannot be empty")
+	ErrInvalidMIMEType = errors.New("invalid or unsupported MIME type")
+	ErrImageTooLarge   = errors.New("image data exceeds maximum size")
+	ErrTooManyImages   = errors.New("too many input images")
 )
 
 // Image size limits
@@ -29,11 +30,13 @@ var ValidMIMETypes = map[string]bool{
 	"image/png":  true,
 	"image/webp": true,
 	"image/gif":  true,
+	"image/heic": true,
+	"image/heif": true,
 }
 
 // ValidatePrompt validates a text prompt.
 func ValidatePrompt(prompt string) error {
-	if prompt == "" {
+	if strings.TrimSpace(prompt) == "" {
 		return ErrEmptyPrompt
 	}
 	return nil
@@ -45,18 +48,16 @@ func ValidateInputImage(img InputImage) error {
 		return ErrEmptyImageData
 	}
 
-	if len(img.Data) > 0 {
-		if len(img.Data) > MaxImageSize {
-			return fmt.Errorf("%w: %d bytes (max %d)", ErrImageTooLarge, len(img.Data), MaxImageSize)
-		}
+	if img.MIMEType == "" {
+		return fmt.Errorf("%w: MIME type is required", ErrInvalidMIMEType)
+	}
 
-		if img.MIMEType == "" {
-			return fmt.Errorf("%w: MIME type is required", ErrInvalidMIMEType)
-		}
+	if !ValidMIMETypes[img.MIMEType] {
+		return fmt.Errorf("%w: %s", ErrInvalidMIMEType, img.MIMEType)
+	}
 
-		if !ValidMIMETypes[img.MIMEType] {
-			return fmt.Errorf("%w: %s", ErrInvalidMIMEType, img.MIMEType)
-		}
+	if len(img.Data) > MaxImageSize {
+		return fmt.Errorf("%w: %d bytes (max %d)", ErrImageTooLarge, len(img.Data), MaxImageSize)
 	}
 
 	return nil

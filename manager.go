@@ -15,7 +15,8 @@ const (
 	ModelNanoBanana2      Model = "nano-banana-2"       // Gemini 3 Pro Image
 	ModelNanoBanana2Flash Model = "nano-banana-2-flash" // Gemini 3.1 Flash Image Preview
 
-	ModelDefault Model = ModelNanoBanana2
+	// ModelDefault routes to the current stable default for this library.
+	ModelDefault Model = ModelNanoBanana2Flash
 )
 
 var (
@@ -24,6 +25,12 @@ var (
 
 	// ErrProviderNotConfigured is returned when a provider lacks required config.
 	ErrProviderNotConfigured = errors.New("provider not configured")
+
+	// ErrUnsupportedModelFeature is returned when the selected model doesn't support a requested operation or feature.
+	ErrUnsupportedModelFeature = errors.New("model does not support requested feature")
+
+	// ErrUnsupportedModelConstraint is returned when the selected model doesn't support requested size/aspect settings.
+	ErrUnsupportedModelConstraint = errors.New("model does not support requested constraints")
 )
 
 // Provider represents a model provider/backend.
@@ -109,7 +116,7 @@ func (m *Manager) RegisterModel(model Model, mapping ModelMapping, info *ModelIn
 	m.modelInfo[model] = info
 
 	// Create default in-memory rate limiter from model's rate limits
-	if info.RateLimits.TokensPerMinute > 0 || info.RateLimits.RequestsPerMinute > 0 {
+	if info != nil && (info.RateLimits.TokensPerMinute > 0 || info.RateLimits.RequestsPerMinute > 0) {
 		m.rateLimiters[model] = ratelimiter.New(
 			info.RateLimits.TokensPerMinute,
 			info.RateLimits.RequestsPerMinute,
@@ -144,6 +151,9 @@ func (m *Manager) SetLogger(logger *slog.Logger) *Manager {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	if logger == nil {
+		logger = slog.Default()
+	}
 	m.logger = logger
 	return m
 }
@@ -184,15 +194,20 @@ func (m *Manager) Generate(ctx context.Context, prompt string, config *GenerateC
 
 	model := m.resolveModel(config)
 	start := time.Now()
+	logger := m.getLogger()
 
-	m.logger.Debug("starting image generation",
+	logger.Debug("starting image generation",
 		"model", string(model),
 		"prompt_length", len(prompt),
 	)
 
+	if err := m.validateModelRequest(model, config, requestTypeGenerate, 0); err != nil {
+		return nil, err
+	}
+
 	// Check rate limit
 	if err := m.checkRateLimit(ctx, model, config, prompt); err != nil {
-		m.logger.Warn("rate limit hit",
+		logger.Warn("rate limit hit",
 			"model", string(model),
 			"error", err.Error(),
 		)
@@ -201,7 +216,7 @@ func (m *Manager) Generate(ctx context.Context, prompt string, config *GenerateC
 
 	gen, actualConfig, err := m.getGeneratorForConfig(config)
 	if err != nil {
-		m.logger.Error("failed to get generator",
+		logger.Error("failed to get generator",
 			"model", string(model),
 			"error", err.Error(),
 		)
@@ -213,7 +228,7 @@ func (m *Manager) Generate(ctx context.Context, prompt string, config *GenerateC
 	duration := time.Since(start)
 
 	if err != nil {
-		m.logger.Error("generation failed",
+		logger.Error("generation failed",
 			"model", string(model),
 			"duration_ms", duration.Milliseconds(),
 			"error", err.Error(),
@@ -235,7 +250,7 @@ func (m *Manager) Generate(ctx context.Context, prompt string, config *GenerateC
 			"total_tokens", result.UsageMetadata.TotalTokens,
 		)
 	}
-	m.logger.Info("generation completed", logAttrs...)
+	logger.Info("generation completed", logAttrs...)
 
 	return result, nil
 }
@@ -248,16 +263,21 @@ func (m *Manager) Edit(ctx context.Context, image InputImage, instruction string
 
 	model := m.resolveModel(config)
 	start := time.Now()
+	logger := m.getLogger()
 
-	m.logger.Debug("starting image edit",
+	logger.Debug("starting image edit",
 		"model", string(model),
 		"instruction_length", len(instruction),
 		"image_size", len(image.Data),
 	)
 
+	if err := m.validateModelRequest(model, config, requestTypeEdit, 1); err != nil {
+		return nil, err
+	}
+
 	// Check rate limit
 	if err := m.checkRateLimit(ctx, model, config, instruction); err != nil {
-		m.logger.Warn("rate limit hit for edit",
+		logger.Warn("rate limit hit for edit",
 			"model", string(model),
 			"error", err.Error(),
 		)
@@ -266,7 +286,7 @@ func (m *Manager) Edit(ctx context.Context, image InputImage, instruction string
 
 	gen, actualConfig, err := m.getGeneratorForConfig(config)
 	if err != nil {
-		m.logger.Error("failed to get generator for edit",
+		logger.Error("failed to get generator for edit",
 			"model", string(model),
 			"error", err.Error(),
 		)
@@ -278,7 +298,7 @@ func (m *Manager) Edit(ctx context.Context, image InputImage, instruction string
 	duration := time.Since(start)
 
 	if err != nil {
-		m.logger.Error("edit failed",
+		logger.Error("edit failed",
 			"model", string(model),
 			"duration_ms", duration.Milliseconds(),
 			"error", err.Error(),
@@ -287,7 +307,7 @@ func (m *Manager) Edit(ctx context.Context, image InputImage, instruction string
 		return nil, err
 	}
 
-	m.logger.Info("edit completed",
+	logger.Info("edit completed",
 		"model", string(model),
 		"duration_ms", duration.Milliseconds(),
 		"image_count", len(result.Images),
@@ -304,16 +324,21 @@ func (m *Manager) EditMultiple(ctx context.Context, images []InputImage, instruc
 
 	model := m.resolveModel(config)
 	start := time.Now()
+	logger := m.getLogger()
 
-	m.logger.Debug("starting multi-image edit",
+	logger.Debug("starting multi-image edit",
 		"model", string(model),
 		"instruction_length", len(instruction),
 		"image_count", len(images),
 	)
 
+	if err := m.validateModelRequest(model, config, requestTypeEditMultiple, len(images)); err != nil {
+		return nil, err
+	}
+
 	// Check rate limit
 	if err := m.checkRateLimit(ctx, model, config, instruction); err != nil {
-		m.logger.Warn("rate limit hit for multi-edit",
+		logger.Warn("rate limit hit for multi-edit",
 			"model", string(model),
 			"error", err.Error(),
 		)
@@ -322,7 +347,7 @@ func (m *Manager) EditMultiple(ctx context.Context, images []InputImage, instruc
 
 	gen, actualConfig, err := m.getGeneratorForConfig(config)
 	if err != nil {
-		m.logger.Error("failed to get generator for multi-edit",
+		logger.Error("failed to get generator for multi-edit",
 			"model", string(model),
 			"error", err.Error(),
 		)
@@ -334,7 +359,7 @@ func (m *Manager) EditMultiple(ctx context.Context, images []InputImage, instruc
 	duration := time.Since(start)
 
 	if err != nil {
-		m.logger.Error("multi-edit failed",
+		logger.Error("multi-edit failed",
 			"model", string(model),
 			"duration_ms", duration.Milliseconds(),
 			"error", err.Error(),
@@ -343,7 +368,7 @@ func (m *Manager) EditMultiple(ctx context.Context, images []InputImage, instruc
 		return nil, err
 	}
 
-	m.logger.Info("multi-edit completed",
+	logger.Info("multi-edit completed",
 		"model", string(model),
 		"duration_ms", duration.Milliseconds(),
 		"input_images", len(images),
@@ -464,11 +489,15 @@ func (m *Manager) checkRateLimit(ctx context.Context, model Model, config *Gener
 		return nil
 	}
 
-	estimatedTokens := m.tokenEstimator.EstimateTokens(prompt)
+	estimator := m.tokenEstimator
+	if estimator == nil {
+		estimator = NewSimpleTokenEstimator()
+	}
+	estimatedTokens := estimator.EstimateTokens(prompt)
 
 	estimatedTokens += tokenBuffer
 
-	if config.WaitOnRateLimit {
+	if config != nil && config.WaitOnRateLimit {
 		return limiter.WaitAndConsume(ctx, estimatedTokens, config.MaxWaitDuration)
 	}
 
@@ -537,4 +566,107 @@ func (m *Manager) getProvider(provider Provider) (ImageGenerator, error) {
 		return nil, fmt.Errorf("%w: %s", ErrProviderNotConfigured, provider)
 	}
 	return gen, nil
+}
+
+func (m *Manager) getLogger() *slog.Logger {
+	m.mu.RLock()
+	logger := m.logger
+	m.mu.RUnlock()
+	if logger == nil {
+		return slog.Default()
+	}
+	return logger
+}
+
+type requestType int
+
+const (
+	requestTypeGenerate requestType = iota
+	requestTypeEdit
+	requestTypeEditMultiple
+)
+
+func (m *Manager) validateModelRequest(model Model, config *GenerateConfig, reqType requestType, inputImageCount int) error {
+	m.mu.RLock()
+	info, ok := m.modelInfo[model]
+	m.mu.RUnlock()
+
+	if !ok || info == nil {
+		return nil
+	}
+
+	caps := info.Capabilities
+	hasDeclaredCapabilities := caps.SupportsTextToImage ||
+		caps.SupportsImageEditing ||
+		caps.SupportsMultiImage ||
+		caps.SupportsConversation ||
+		caps.SupportsStreaming ||
+		caps.SupportsGrounding ||
+		caps.SupportsThinking ||
+		caps.MaxInputImages > 0 ||
+		caps.MaxOutputImages > 0
+
+	if hasDeclaredCapabilities {
+		switch reqType {
+		case requestTypeGenerate:
+			if !caps.SupportsTextToImage {
+				return fmt.Errorf("%w: model %s does not support text-to-image", ErrUnsupportedModelFeature, model)
+			}
+		case requestTypeEdit:
+			if !caps.SupportsImageEditing {
+				return fmt.Errorf("%w: model %s does not support image editing", ErrUnsupportedModelFeature, model)
+			}
+		case requestTypeEditMultiple:
+			if !caps.SupportsMultiImage {
+				return fmt.Errorf("%w: model %s does not support multi-image editing", ErrUnsupportedModelFeature, model)
+			}
+		}
+
+		if caps.MaxInputImages > 0 && inputImageCount > caps.MaxInputImages {
+			return fmt.Errorf("%w: %d (model %s max %d)", ErrTooManyImages, inputImageCount, model, caps.MaxInputImages)
+		}
+	}
+
+	if config == nil {
+		return nil
+	}
+
+	if hasDeclaredCapabilities && config.EnableGrounding && !caps.SupportsGrounding {
+		return fmt.Errorf("%w: model %s does not support grounding", ErrUnsupportedModelFeature, model)
+	}
+
+	if hasDeclaredCapabilities && config.EnableThinking && !caps.SupportsThinking {
+		return fmt.Errorf("%w: model %s does not support thinking output", ErrUnsupportedModelFeature, model)
+	}
+
+	if config.Size != "" && len(info.ImageConstraints.SupportedSizes) > 0 &&
+		!supportsSize(config.Size, info.ImageConstraints.SupportedSizes) {
+		return fmt.Errorf("%w: model %s does not support size %s", ErrUnsupportedModelConstraint, model, config.Size)
+	}
+
+	if config.AspectRatio != "" && config.AspectRatio != AspectRatioAuto &&
+		len(info.ImageConstraints.SupportedAspectRatios) > 0 &&
+		!supportsAspectRatio(config.AspectRatio, info.ImageConstraints.SupportedAspectRatios) {
+		return fmt.Errorf("%w: model %s does not support aspect ratio %s", ErrUnsupportedModelConstraint, model, config.AspectRatio)
+	}
+
+	return nil
+}
+
+func supportsSize(size ImageSize, allowed []ImageSize) bool {
+	for _, v := range allowed {
+		if v == size {
+			return true
+		}
+	}
+	return false
+}
+
+func supportsAspectRatio(ratio AspectRatio, allowed []AspectRatio) bool {
+	for _, v := range allowed {
+		if v == ratio {
+			return true
+		}
+	}
+	return false
 }

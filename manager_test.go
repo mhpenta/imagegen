@@ -2,7 +2,9 @@ package imagegen
 
 import (
 	"context"
+	"errors"
 	"testing"
+	"time"
 
 	"github.com/mhpenta/imagegen/ratelimiter"
 )
@@ -122,4 +124,230 @@ func makeString(n int) string {
 		b[i] = 'a'
 	}
 	return string(b)
+}
+
+func TestManager_DefaultModelRoutesToFlash(t *testing.T) {
+	called := false
+	mockGen := &MockImageGenerator{
+		ModelsFunc: func() []ModelInfo {
+			return []ModelInfo{
+				{
+					Name:         string(ModelNanoBanana2Flash),
+					Provider:     "test-provider",
+					APIModelName: "flash-api-model",
+				},
+				{
+					Name:         string(ModelNanoBanana2),
+					Provider:     "test-provider",
+					APIModelName: "pro-api-model",
+				},
+			}
+		},
+		GenerateFunc: func(ctx context.Context, prompt string, config *GenerateConfig) (*GenerateResult, error) {
+			called = true
+			if config.Model != "flash-api-model" {
+				t.Fatalf("expected flash api model, got %q", config.Model)
+			}
+			return &GenerateResult{Images: []GeneratedImage{{Data: []byte("ok")}}}, nil
+		},
+	}
+
+	manager := NewManager(mockGen)
+	t.Cleanup(func() { _ = manager.Close() })
+
+	if _, err := manager.Generate(context.Background(), "hello", nil); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !called {
+		t.Fatal("expected generator to be called")
+	}
+}
+
+func TestManager_Generate_ValidatesModelConstraints(t *testing.T) {
+	called := false
+	mockGen := &MockImageGenerator{
+		ModelsFunc: func() []ModelInfo {
+			return []ModelInfo{
+				{
+					Name:         "test-model",
+					Provider:     "test-provider",
+					APIModelName: "test-model-api",
+					Capabilities: ModelCapabilities{
+						SupportsTextToImage: true,
+					},
+					ImageConstraints: ImageConstraints{
+						SupportedSizes: []ImageSize{ImageSize1K},
+					},
+				},
+			}
+		},
+		GenerateFunc: func(ctx context.Context, prompt string, config *GenerateConfig) (*GenerateResult, error) {
+			called = true
+			return &GenerateResult{}, nil
+		},
+	}
+
+	manager := NewManager(mockGen)
+	t.Cleanup(func() { _ = manager.Close() })
+
+	_, err := manager.Generate(context.Background(), "hello", &GenerateConfig{
+		Model: "test-model",
+		Size:  ImageSize2K,
+	})
+	if err == nil {
+		t.Fatal("expected constraint validation error")
+	}
+	if !errors.Is(err, ErrUnsupportedModelConstraint) {
+		t.Fatalf("expected ErrUnsupportedModelConstraint, got %v", err)
+	}
+	if called {
+		t.Fatal("generator should not be called when config is invalid")
+	}
+}
+
+func TestManager_Generate_ValidatesUnsupportedFeatures(t *testing.T) {
+	called := false
+	mockGen := &MockImageGenerator{
+		ModelsFunc: func() []ModelInfo {
+			return []ModelInfo{
+				{
+					Name:         "test-model",
+					Provider:     "test-provider",
+					APIModelName: "test-model-api",
+					Capabilities: ModelCapabilities{
+						SupportsTextToImage: true,
+						SupportsGrounding:   false,
+					},
+				},
+			}
+		},
+		GenerateFunc: func(ctx context.Context, prompt string, config *GenerateConfig) (*GenerateResult, error) {
+			called = true
+			return &GenerateResult{}, nil
+		},
+	}
+
+	manager := NewManager(mockGen)
+	t.Cleanup(func() { _ = manager.Close() })
+
+	_, err := manager.Generate(context.Background(), "hello", &GenerateConfig{
+		Model:           "test-model",
+		EnableGrounding: true,
+	})
+	if err == nil {
+		t.Fatal("expected unsupported feature error")
+	}
+	if !errors.Is(err, ErrUnsupportedModelFeature) {
+		t.Fatalf("expected ErrUnsupportedModelFeature, got %v", err)
+	}
+	if called {
+		t.Fatal("generator should not be called when feature is unsupported")
+	}
+}
+
+func TestManager_Generate_WaitOnRateLimitUsesWaitAndConsume(t *testing.T) {
+	waitCalled := false
+	limiter := &mockLimiter{
+		waitAndConsumeFunc: func(ctx context.Context, tokens int, maxWait time.Duration) error {
+			waitCalled = true
+			if maxWait != 150*time.Millisecond {
+				t.Fatalf("expected maxWait=150ms, got %v", maxWait)
+			}
+			return nil
+		},
+	}
+
+	called := false
+	mockGen := &MockImageGenerator{
+		ModelsFunc: func() []ModelInfo {
+			return []ModelInfo{
+				{
+					Name:         "test-model",
+					Provider:     "test-provider",
+					APIModelName: "test-model-api",
+					Capabilities: ModelCapabilities{
+						SupportsTextToImage: true,
+					},
+				},
+			}
+		},
+		GenerateFunc: func(ctx context.Context, prompt string, config *GenerateConfig) (*GenerateResult, error) {
+			called = true
+			return &GenerateResult{}, nil
+		},
+	}
+
+	manager := NewManager(mockGen)
+	manager.SetRateLimiter("test-model", limiter)
+	t.Cleanup(func() { _ = manager.Close() })
+
+	_, err := manager.Generate(context.Background(), "hello", &GenerateConfig{
+		Model:           "test-model",
+		WaitOnRateLimit: true,
+		MaxWaitDuration: 150 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !waitCalled {
+		t.Fatal("expected WaitAndConsume to be called")
+	}
+	if !called {
+		t.Fatal("expected generator to be called")
+	}
+}
+
+func TestManager_SetLoggerNilFallsBackToDefault(t *testing.T) {
+	mockGen := &MockImageGenerator{
+		ModelsFunc: func() []ModelInfo {
+			return []ModelInfo{
+				{
+					Name:         "test-model",
+					Provider:     "test-provider",
+					APIModelName: "test-model-api",
+					Capabilities: ModelCapabilities{
+						SupportsTextToImage: true,
+					},
+				},
+			}
+		},
+		GenerateFunc: func(ctx context.Context, prompt string, config *GenerateConfig) (*GenerateResult, error) {
+			return &GenerateResult{}, nil
+		},
+	}
+
+	manager := NewManager(mockGen)
+	manager.SetLogger(nil)
+	t.Cleanup(func() { _ = manager.Close() })
+
+	if _, err := manager.Generate(context.Background(), "hello", &GenerateConfig{Model: "test-model"}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+type mockLimiter struct {
+	tryConsumeFunc     func(numTokens int) bool
+	timeUntilFunc      func(tokens int) time.Duration
+	waitAndConsumeFunc func(ctx context.Context, tokens int, maxWait time.Duration) error
+}
+
+func (m *mockLimiter) TryConsume(numTokens int) bool {
+	if m.tryConsumeFunc != nil {
+		return m.tryConsumeFunc(numTokens)
+	}
+	return true
+}
+
+func (m *mockLimiter) TimeUntilAvailable(tokens int) time.Duration {
+	if m.timeUntilFunc != nil {
+		return m.timeUntilFunc(tokens)
+	}
+	return 0
+}
+
+func (m *mockLimiter) WaitAndConsume(ctx context.Context, tokens int, maxWait time.Duration) error {
+	if m.waitAndConsumeFunc != nil {
+		return m.waitAndConsumeFunc(ctx, tokens, maxWait)
+	}
+	return nil
 }

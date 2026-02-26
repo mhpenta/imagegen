@@ -52,7 +52,8 @@ type GenerateConfig struct {
 	// EnableGrounding enables Google Search grounding for factual accuracy
 	EnableGrounding bool
 
-	// EnableThinking enables the model's thinking mode for complex prompts
+	// EnableThinking requests thought traces in responses when supported.
+	// Some models may still use internal reasoning even when this is false.
 	EnableThinking bool
 
 	// Temperature controls randomness (0.0-2.0, default 1.0 for Gemini 3)
@@ -89,7 +90,7 @@ func DefaultConfig() *GenerateConfig {
 	temp := float32(1.0)
 	return &GenerateConfig{
 		Model:          ModelDefault,
-		Size:           ImageSize2K,
+		Size:           ImageSize1K,
 		AspectRatio:    AspectRatioAuto,
 		EnableThinking: false,
 		Temperature:    &temp,
@@ -108,7 +109,8 @@ type InputImage struct {
 	// Data is the raw image bytes
 	Data []byte
 
-	// MIMEType of the image (e.g., "image/jpeg", "image/png")
+	// MIMEType of the image (e.g., "image/jpeg", "image/png").
+	// Required for both inline bytes and URI-based inputs.
 	MIMEType string
 
 	// URI is an optional URI reference (for cloud-stored images)

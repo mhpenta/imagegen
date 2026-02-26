@@ -80,6 +80,10 @@ func GetMIMEType(filePath string) string {
 		return "image/jpeg"
 	case ".webp":
 		return "image/webp"
+	case ".heic":
+		return "image/heic"
+	case ".heif":
+		return "image/heif"
 	default:
 		return "image/png"
 	}
@@ -96,6 +100,10 @@ func extensionFromMIME(mime string) string {
 		return "webp"
 	case "image/gif":
 		return "gif"
+	case "image/heic":
+		return "heic"
+	case "image/heif":
+		return "heif"
 	default:
 		return "png"
 	}
