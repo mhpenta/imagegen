@@ -40,11 +40,24 @@ func (p Pricing) EstimateCost(inputTokens, outputTokens int) float64 {
 }
 
 // EstimateCostFromUsage calculates the estimated cost from UsageMetadata.
+// If token usage is zero and ImageGenerationCost is configured, it falls back
+// to per-image pricing.
 func (p Pricing) EstimateCostFromUsage(usage *UsageMetadata) float64 {
 	if usage == nil {
 		return 0
 	}
-	return p.EstimateCost(usage.PromptTokens, usage.CandidatesTokens)
+	cost := p.EstimateCost(usage.PromptTokens, usage.CandidatesTokens)
+	if cost == 0 && p.ImageGenerationCost > 0 && usage.ImageCount > 0 {
+		return p.ImageGenerationCost * float64(usage.ImageCount)
+	}
+	return cost
+}
+
+// DeprecationInfo describes why a model is deprecated and how to migrate.
+type DeprecationInfo struct {
+	Reason       string // Human-readable deprecation details
+	ShutdownDate string // Scheduled shutdown date (YYYY-MM-DD), if announced
+	Replacement  Model  // Recommended replacement model, if applicable
 }
 
 // ImageConstraints defines supported image configurations for a model.
@@ -56,9 +69,13 @@ type ImageConstraints struct {
 // ModelInfo contains complete metadata for a model.
 type ModelInfo struct {
 	// Identity
-	Name         string   // Public model name (e.g., "nano-banana-2")
+	Name         string   // Public model name (e.g., "nano-banana-3")
 	Provider     Provider // Which provider serves this model
-	APIModelName string   // Actual API name (e.g., "gemini-3-pro-image-preview")
+	APIModelName string   // Actual API name (e.g., "gemini-nano-banana-3")
+
+	// Lifecycle
+	Deprecated  bool             // True if the upstream provider has deprecated this model
+	Deprecation *DeprecationInfo // Optional details about deprecation and migration
 
 	// Capabilities
 	Capabilities ModelCapabilities
@@ -72,4 +89,9 @@ type ModelInfo struct {
 
 	// Pricing
 	Pricing Pricing
+}
+
+// IsDeprecated reports whether the model is marked as deprecated.
+func (m ModelInfo) IsDeprecated() bool {
+	return m.Deprecated || m.Deprecation != nil
 }

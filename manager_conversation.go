@@ -42,6 +42,7 @@ func (c *ManagedConversation) Send(ctx context.Context, prompt string, images []
 	if err := c.manager.validateModelRequest(model, config, reqType, len(images)); err != nil {
 		return nil, err
 	}
+	c.manager.warnIfDeprecated(model, c.manager.getLogger())
 
 	// Get mapping
 	c.manager.mu.RLock()

@@ -31,6 +31,22 @@ func WithDefaultModel(model Model) ManagerOption {
 	}
 }
 
+// WithProvider registers an additional provider and all models it supports.
+func WithProvider(provider ImageGenerator) ManagerOption {
+	return func(m *Manager) {
+		m.RegisterProvider(provider)
+	}
+}
+
+// WithProviders registers additional providers and all models they support.
+func WithProviders(providers ...ImageGenerator) ManagerOption {
+	return func(m *Manager) {
+		for _, provider := range providers {
+			m.RegisterProvider(provider)
+		}
+	}
+}
+
 // NewManager creates a Manager with the given providers and options.
 //
 // Example:
@@ -50,19 +66,7 @@ func WithDefaultModel(model Model) ManagerOption {
 func NewManager(defaultProvider ImageGenerator, opts ...ManagerOption) *Manager {
 	m := New()
 
-	models := defaultProvider.Models()
-	for i := range models {
-		info := &models[i]
-
-		m.providers[info.Provider] = defaultProvider
-
-		m.RegisterModel(Model(info.Name),
-			ModelMapping{
-				Provider:        info.Provider,
-				ActualModelName: info.APIModelName,
-			},
-			info)
-	}
+	m.RegisterProvider(defaultProvider)
 
 	for _, opt := range opts {
 		opt(m)

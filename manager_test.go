@@ -126,15 +126,20 @@ func makeString(n int) string {
 	return string(b)
 }
 
-func TestManager_DefaultModelRoutesToFlash(t *testing.T) {
+func TestManager_DefaultModelRoutesToNanoBanana3(t *testing.T) {
 	called := false
 	mockGen := &MockImageGenerator{
 		ModelsFunc: func() []ModelInfo {
 			return []ModelInfo{
 				{
-					Name:         string(ModelNanoBanana2Flash),
+					Name:         string(ModelNanoBanana3),
 					Provider:     "test-provider",
-					APIModelName: "flash-api-model",
+					APIModelName: "nb3-api-model",
+				},
+				{
+					Name:         string(ModelNanoBanana21),
+					Provider:     "test-provider",
+					APIModelName: "nb21-api-model",
 				},
 				{
 					Name:         string(ModelNanoBanana2),
@@ -145,8 +150,8 @@ func TestManager_DefaultModelRoutesToFlash(t *testing.T) {
 		},
 		GenerateFunc: func(ctx context.Context, prompt string, config *GenerateConfig) (*GenerateResult, error) {
 			called = true
-			if config.Model != "flash-api-model" {
-				t.Fatalf("expected flash api model, got %q", config.Model)
+			if config.Model != "nb3-api-model" {
+				t.Fatalf("expected nb3 api model, got %q", config.Model)
 			}
 			return &GenerateResult{Images: []GeneratedImage{{Data: []byte("ok")}}}, nil
 		},
@@ -160,6 +165,109 @@ func TestManager_DefaultModelRoutesToFlash(t *testing.T) {
 	}
 	if !called {
 		t.Fatal("expected generator to be called")
+	}
+}
+
+func TestManager_ListActiveModelsInfoFiltersDeprecated(t *testing.T) {
+	mockGen := &MockImageGenerator{
+		ModelsFunc: func() []ModelInfo {
+			return []ModelInfo{
+				{
+					Name:         "active-model",
+					Provider:     "test-provider",
+					APIModelName: "active-api",
+				},
+				{
+					Name:         "old-model",
+					Provider:     "test-provider",
+					APIModelName: "old-api",
+					Deprecated:   true,
+					Deprecation: &DeprecationInfo{
+						Reason:       "superseded",
+						ShutdownDate: "2027-03-15",
+						Replacement:  "active-model",
+					},
+				},
+			}
+		},
+	}
+
+	manager := NewManager(mockGen)
+	t.Cleanup(func() { _ = manager.Close() })
+
+	all := manager.ListModelsInfo()
+	if len(all) != 2 {
+		t.Fatalf("expected 2 total models, got %d", len(all))
+	}
+
+	active := manager.ListActiveModelsInfo()
+	if len(active) != 1 || active[0].Name != "active-model" {
+		t.Fatalf("expected only active-model, got %+v", active)
+	}
+}
+
+func TestPricing_EstimateCostFromUsageFallsBackToPerImageCost(t *testing.T) {
+	p := Pricing{ImageGenerationCost: 0.03}
+	got := p.EstimateCostFromUsage(&UsageMetadata{ImageCount: 2})
+	if got != 0.06 {
+		t.Fatalf("expected 0.06, got %v", got)
+	}
+}
+
+func TestManager_WithProviderRegistersAdditionalProvider(t *testing.T) {
+	defaultGen := &MockImageGenerator{
+		ModelsFunc: func() []ModelInfo {
+			return []ModelInfo{
+				{
+					Name:         "default-model",
+					Provider:     "default-provider",
+					APIModelName: "default-api-model",
+					Capabilities: ModelCapabilities{
+						SupportsTextToImage: true,
+					},
+				},
+			}
+		},
+		GenerateFunc: func(ctx context.Context, prompt string, config *GenerateConfig) (*GenerateResult, error) {
+			return nil, errors.New("default provider should not be called")
+		},
+	}
+
+	additionalCalled := false
+	additionalGen := &MockImageGenerator{
+		ModelsFunc: func() []ModelInfo {
+			return []ModelInfo{
+				{
+					Name:         "additional-model",
+					Provider:     "additional-provider",
+					APIModelName: "additional-api-model",
+					Capabilities: ModelCapabilities{
+						SupportsTextToImage: true,
+					},
+				},
+			}
+		},
+		GenerateFunc: func(ctx context.Context, prompt string, config *GenerateConfig) (*GenerateResult, error) {
+			additionalCalled = true
+			if config.Model != "additional-api-model" {
+				t.Fatalf("expected additional api model, got %q", config.Model)
+			}
+			return &GenerateResult{Images: []GeneratedImage{{Data: []byte("ok")}}}, nil
+		},
+	}
+
+	manager := NewManager(defaultGen, WithProvider(additionalGen))
+	t.Cleanup(func() { _ = manager.Close() })
+
+	result, err := manager.Generate(context.Background(), "hello", &GenerateConfig{Model: "additional-model"})
+	if err != nil {
+		t.Fatalf("Generate() error = %v", err)
+	}
+	if !additionalCalled {
+		t.Fatal("expected additional provider to be called")
+	}
+	if got := string(result.Images[0].Data); got != "ok" {
+		t.Fatalf("image data = %q", got)
 	}
 }
 

@@ -22,13 +22,24 @@ import (
 
 // Model name constants - the actual API model names.
 const (
-	// APIModelNanoBanana2 is the actual API name for Gemini 3 Pro Image
-	APIModelNanoBanana2 = "gemini-3-pro-image-preview"
+	// APIModelNanoBanana3 is the actual API name for Nano Banana 3.
+	APIModelNanoBanana3 = "gemini-nano-banana-3"
 
-	// APIModelNanoBanana2Flash is the actual API name for updated Nano Banana 2
-	APIModelNanoBanana2Flash = "gemini-3.1-flash-image-preview"
+	// APIModelNanoBanana21 is the actual API name for Nano Banana 2.1.
+	APIModelNanoBanana21 = "gemini-nano-banana-2.1"
 
-	// APIModelNanoBanana1 is the actual API name for Gemini 2.5 Flash Image
+	// APIModelNanoBanana2Lite is the actual API name for Nano Banana 2 Lite (Gemini 3.1 Flash-Lite Image).
+	APIModelNanoBanana2Lite = "gemini-3.1-flash-lite-image"
+
+	// APIModelNanoBanana2 is the actual API name for Nano Banana Pro (Gemini 3 Pro Image).
+	APIModelNanoBanana2 = "gemini-3-pro-image"
+
+	// APIModelNanoBanana2Flash is the actual API name for Nano Banana 2 (Gemini 3.1 Flash Image).
+	// Deprecated: superseded by APIModelNanoBanana3 and APIModelNanoBanana21.
+	APIModelNanoBanana2Flash = "gemini-3.1-flash-image"
+
+	// APIModelNanoBanana1 is the actual API name for Gemini 2.5 Flash Image.
+	// Deprecated: scheduled for shutdown on March 15, 2027; migrate to APIModelNanoBanana2Lite.
 	APIModelNanoBanana1 = "gemini-2.5-flash-image"
 )
 
@@ -115,7 +126,7 @@ func (g *GeminiGenerator) Generate(ctx context.Context, prompt string, config *i
 		}
 	}
 
-	genConfig := g.buildGenerateContentConfig(config, tools)
+	genConfig := g.buildGenerateContentConfig(modelName, config, tools)
 
 	result, err := g.client.Models.GenerateContent(ctx, modelName, contents, genConfig)
 	if err != nil {
@@ -157,7 +168,7 @@ func (g *GeminiGenerator) Edit(ctx context.Context, image imagegen.InputImage, i
 		{Parts: parts},
 	}
 
-	genConfig := g.buildGenerateContentConfig(config, nil)
+	genConfig := g.buildGenerateContentConfig(modelName, config, nil)
 
 	result, err := g.client.Models.GenerateContent(ctx, modelName, contents, genConfig)
 	if err != nil {
@@ -200,7 +211,7 @@ func (g *GeminiGenerator) EditMultiple(ctx context.Context, images []imagegen.In
 		{Parts: parts},
 	}
 
-	genConfig := g.buildGenerateContentConfig(config, nil)
+	genConfig := g.buildGenerateContentConfig(modelName, config, nil)
 
 	result, err := g.client.Models.GenerateContent(ctx, modelName, contents, genConfig)
 	if err != nil {
@@ -217,8 +228,11 @@ func (g *GeminiGenerator) EditMultiple(ctx context.Context, images []imagegen.In
 // The first model is considered the provider default.
 func (g *GeminiGenerator) Models() []imagegen.ModelInfo {
 	return []imagegen.ModelInfo{
-		NanoBanana2FlashInfo,
+		NanoBanana3Info,
+		NanoBanana21Info,
+		NanoBanana2LiteInfo,
 		NanoBanana2Info,
+		NanoBanana2FlashInfo,
 		NanoBanana1Info,
 	}
 }
@@ -238,16 +252,20 @@ func (g *GeminiGenerator) StartConversation() imagegen.Conversation {
 }
 
 // resolveModel determines which API model name to use.
-// Falls back to the Flash model if none is specified.
+// Falls back to Nano Banana 3 if none is specified.
 func (g *GeminiGenerator) resolveModel(config *imagegen.GenerateConfig) string {
-	if config != nil && config.Model != "" {
+	if config != nil && config.Model != "" && config.Model != imagegen.ModelDefault {
 		return string(config.Model)
 	}
-	return APIModelNanoBanana2Flash
+	return APIModelNanoBanana3
+}
+
+func rejectsTemperature(modelName string) bool {
+	return modelName == APIModelNanoBanana3 || modelName == APIModelNanoBanana21
 }
 
 // buildGenerateContentConfig converts our config to Gemini's GenerateContentConfig format.
-func (g *GeminiGenerator) buildGenerateContentConfig(config *imagegen.GenerateConfig, tools []*genai.Tool) *genai.GenerateContentConfig {
+func (g *GeminiGenerator) buildGenerateContentConfig(modelName string, config *imagegen.GenerateConfig, tools []*genai.Tool) *genai.GenerateContentConfig {
 	genConfig := &genai.GenerateContentConfig{
 		// Enable image output
 		ResponseModalities: []string{"TEXT", "IMAGE"},
@@ -267,8 +285,8 @@ func (g *GeminiGenerator) buildGenerateContentConfig(config *imagegen.GenerateCo
 
 	genConfig.ImageConfig = imageConfig
 
-	// Temperature
-	if config.Temperature != nil {
+	// Temperature is rejected by gemini-nano-banana-3 and gemini-nano-banana-2.1, so omit it for those models.
+	if config.Temperature != nil && !rejectsTemperature(modelName) {
 		genConfig.Temperature = genai.Ptr(float32(*config.Temperature))
 	}
 
@@ -415,7 +433,7 @@ func (c *GeminiConversation) Send(ctx context.Context, prompt string, images []i
 	c.history = append(c.history, userTurn)
 
 	// Generate response
-	genConfig := c.generator.buildGenerateContentConfig(config, nil)
+	genConfig := c.generator.buildGenerateContentConfig(modelName, config, nil)
 	result, err := c.generator.client.Models.GenerateContent(
 		ctx,
 		modelName,

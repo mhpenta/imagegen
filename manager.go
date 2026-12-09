@@ -12,11 +12,48 @@ import (
 )
 
 const (
-	ModelNanoBanana2      Model = "nano-banana-2"       // Gemini 3 Pro Image
-	ModelNanoBanana2Flash Model = "nano-banana-2-flash" // Gemini 3.1 Flash Image Preview
+	// Google Gemini image models
+	ModelNanoBanana3     Model = "nano-banana-3"      // Gemini Nano Banana 3
+	ModelNanoBanana21    Model = "nano-banana-2.1"    // Gemini Nano Banana 2.1
+	ModelNanoBanana2Lite Model = "nano-banana-2-lite" // Gemini 3.1 Flash-Lite Image (Nano Banana 2 Lite)
+	ModelNanoBanana2     Model = "nano-banana-2"      // Gemini 3 Pro Image (Nano Banana Pro)
+
+	// ModelNanoBanana2Flash routes to Gemini 3.1 Flash Image (Nano Banana 2).
+	// Deprecated: superseded by ModelNanoBanana3 and ModelNanoBanana21.
+	ModelNanoBanana2Flash Model = "nano-banana-2-flash"
+
+	// ModelNanoBanana1 routes to Gemini 2.5 Flash Image (Nano Banana 1).
+	// Deprecated: scheduled for shutdown on March 15, 2027; migrate to ModelNanoBanana2Lite.
+	ModelNanoBanana1 Model = "nano-banana-1"
+
+	// OpenAI image models
+	ModelGPTImage26Sunburst Model = "gpt-image-2.6-sunburst" // OpenAI GPT Image 2.6 Sunburst (high fidelity)
+	ModelGPTImage26Flare    Model = "gpt-image-2.6-flare"    // OpenAI GPT Image 2.6 Flare (fast)
+
+	// ModelGPTImage2 routes to OpenAI GPT Image 2.
+	// Deprecated: scheduled for shutdown on February 10, 2027; migrate to ModelGPTImage26Sunburst or ModelGPTImage26Flare.
+	ModelGPTImage2 Model = "gpt-image-2"
+
+	// Black Forest Labs FLUX image models
+	ModelFlux31Image     Model = "flux-3.1-image"
+	ModelFlux3Image      Model = "flux-3-image"
+	ModelFlux3ImageKlein Model = "flux-3-image-klein"
+	ModelFlux2Max        Model = "flux-2-max"
+	ModelFlux2Pro        Model = "flux-2-pro"
+	ModelFlux2Flex       Model = "flux-2-flex"
+	ModelFlux2Klein4B    Model = "flux-2-klein-4b"
+	ModelFlux2Klein9B    Model = "flux-2-klein-9b"
+
+	// ModelFlux2ProPreview routes to FLUX.2 Pro Preview.
+	// Deprecated: preview tag superseded by ModelFlux31Image and ModelFlux2Pro.
+	ModelFlux2ProPreview Model = "flux-2-pro-preview"
+
+	// ModelFlux2Klein9BPreview routes to FLUX.2 Klein 9B Preview.
+	// Deprecated: preview tag superseded by ModelFlux3ImageKlein and ModelFlux2Klein9B.
+	ModelFlux2Klein9BPreview Model = "flux-2-klein-9b-preview"
 
 	// ModelDefault routes to the current stable default for this library.
-	ModelDefault Model = ModelNanoBanana2Flash
+	ModelDefault Model = ModelNanoBanana3
 )
 
 var (
@@ -38,6 +75,8 @@ type Provider string
 
 const (
 	ProviderGeminiAPI Provider = "gemini"
+	ProviderBFLAPI    Provider = "bfl"
+	ProviderOpenAI    Provider = "openai"
 )
 
 // ProviderConfig configures a specific provider.
@@ -126,6 +165,31 @@ func (m *Manager) RegisterModel(model Model, mapping ModelMapping, info *ModelIn
 	return m
 }
 
+// RegisterProvider registers all models exposed by a provider.
+func (m *Manager) RegisterProvider(provider ImageGenerator) *Manager {
+	if provider == nil {
+		return m
+	}
+
+	models := provider.Models()
+	for i := range models {
+		info := &models[i]
+
+		m.mu.Lock()
+		m.providers[info.Provider] = provider
+		m.mu.Unlock()
+
+		m.RegisterModel(Model(info.Name),
+			ModelMapping{
+				Provider:        info.Provider,
+				ActualModelName: info.APIModelName,
+			},
+			info)
+	}
+
+	return m
+}
+
 // SetRateLimiter sets a custom rate limiter for a model.
 // Use this to swap in a distributed rate limiter (e.g., Redis-based) for production.
 func (m *Manager) SetRateLimiter(model Model, limiter ratelimiter.Limiter) *Manager {
@@ -204,6 +268,7 @@ func (m *Manager) Generate(ctx context.Context, prompt string, config *GenerateC
 	if err := m.validateModelRequest(model, config, requestTypeGenerate, 0); err != nil {
 		return nil, err
 	}
+	m.warnIfDeprecated(model, logger)
 
 	// Check rate limit
 	if err := m.checkRateLimit(ctx, model, config, prompt); err != nil {
@@ -274,6 +339,7 @@ func (m *Manager) Edit(ctx context.Context, image InputImage, instruction string
 	if err := m.validateModelRequest(model, config, requestTypeEdit, 1); err != nil {
 		return nil, err
 	}
+	m.warnIfDeprecated(model, logger)
 
 	// Check rate limit
 	if err := m.checkRateLimit(ctx, model, config, instruction); err != nil {
@@ -335,6 +401,7 @@ func (m *Manager) EditMultiple(ctx context.Context, images []InputImage, instruc
 	if err := m.validateModelRequest(model, config, requestTypeEditMultiple, len(images)); err != nil {
 		return nil, err
 	}
+	m.warnIfDeprecated(model, logger)
 
 	// Check rate limit
 	if err := m.checkRateLimit(ctx, model, config, instruction); err != nil {
@@ -472,6 +539,44 @@ func (m *Manager) ListModelsInfo() []ModelInfo {
 		}
 	}
 	return infos
+}
+
+// ListActiveModelsInfo returns all registered models that are not deprecated.
+func (m *Manager) ListActiveModelsInfo() []ModelInfo {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	infos := make([]ModelInfo, 0, len(m.modelInfo))
+	for _, info := range m.modelInfo {
+		if info != nil && !info.IsDeprecated() {
+			infos = append(infos, *info)
+		}
+	}
+	return infos
+}
+
+func (m *Manager) warnIfDeprecated(model Model, logger *slog.Logger) {
+	m.mu.RLock()
+	info, ok := m.modelInfo[model]
+	m.mu.RUnlock()
+
+	if !ok || info == nil || !info.IsDeprecated() {
+		return
+	}
+
+	attrs := []any{"model", string(model)}
+	if info.Deprecation != nil {
+		if info.Deprecation.ShutdownDate != "" {
+			attrs = append(attrs, "shutdown_date", info.Deprecation.ShutdownDate)
+		}
+		if info.Deprecation.Replacement != "" {
+			attrs = append(attrs, "replacement", string(info.Deprecation.Replacement))
+		}
+		if info.Deprecation.Reason != "" {
+			attrs = append(attrs, "reason", info.Deprecation.Reason)
+		}
+	}
+	logger.Warn("using deprecated image model", attrs...)
 }
 
 // checkRateLimit checks rate limits for a model and optionally waits.

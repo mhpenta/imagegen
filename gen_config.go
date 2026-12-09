@@ -15,6 +15,18 @@ const (
 	ImageSize1K    ImageSize = "1K"
 	ImageSize2K    ImageSize = "2K"
 	ImageSize4K    ImageSize = "4K"
+	ImageSize8K    ImageSize = "8K"
+)
+
+// OutputFormat represents the requested image output format.
+type OutputFormat string
+
+const (
+	OutputFormatJPEG OutputFormat = "jpeg"
+	OutputFormatPNG  OutputFormat = "png"
+	OutputFormatWEBP OutputFormat = "webp"
+	OutputFormatGIF  OutputFormat = "gif"
+	OutputFormatSVG  OutputFormat = "svg"
 )
 
 // AspectRatio represents the aspect ratio for generated images.
@@ -43,11 +55,21 @@ type GenerateConfig struct {
 	// Model to use for generation (if empty, uses manager's default)
 	Model Model
 
-	// Size of the output image (0.5K, 1K, 2K, 4K)
+	// Size of the output image (0.5K, 1K, 2K, 4K, 8K)
 	Size ImageSize
 
 	// AspectRatio of the output image
 	AspectRatio AspectRatio
+
+	// Width and Height request exact output dimensions in pixels when supported.
+	Width  int
+	Height int
+
+	// OutputFormat requests the generated image format when supported.
+	OutputFormat OutputFormat
+
+	// Seed requests deterministic generation when supported.
+	Seed *int
 
 	// EnableGrounding enables Google Search grounding for factual accuracy
 	EnableGrounding bool
@@ -64,6 +86,10 @@ type GenerateConfig struct {
 
 	// Metadata to attach to requests (for logging/tracking)
 	Metadata map[string]string
+
+	// ProviderOptions carries provider-specific options without expanding the
+	// generic public API for every backend-specific control.
+	ProviderOptions map[Provider]map[string]any
 
 	// Rate Limiting & Fallback
 	// WaitOnRateLimit, if true, causes the Manager to wait and retry when rate limited.
@@ -120,6 +146,11 @@ type InputImage struct {
 // ImageSizeString returns the string representation for API calls.
 func (s ImageSize) String() string {
 	return string(s)
+}
+
+// String returns the output format string for API calls.
+func (f OutputFormat) String() string {
+	return string(f)
 }
 
 // AspectRatioString returns the string representation for API calls.
